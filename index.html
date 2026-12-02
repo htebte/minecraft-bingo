@@ -51,6 +51,18 @@
             border-radius: 0;
         }
 
+        .grid-item .cross {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 80%;
+            height: 80%;
+            object-fit: contain;
+            pointer-events: none;
+            display: none;
+        }
+
         .grid-item.checked .cross {
             display: block;
         }
@@ -112,13 +124,7 @@
             border-color: #4CAF50;
             background: #2f2f2f;
         }
-        .grid-item img.cell-icon {
-            display: block;
-            width: 64px;
-            height: 64px;
-            object-fit: contain;
-            border-radius: 4px;
-        }
+
         .plus-hint {
             font-size: 30px;
             color: #555;
@@ -573,7 +579,6 @@
         }
 
         function renderGrid(checkedItems) {
-            const canvas = renderIcon(id, 100);
             const grid = document.getElementById('grid');
             grid.innerHTML = '';
 
@@ -628,7 +633,7 @@
                 div.title = blocks_db[id]?.name;
                 div.onclick = () => toggleItem(index);
                 
-                const canvas = renderIcon(id, 64);
+                const canvas = renderIcon(id, 100);
                 div.appendChild(canvas);
                 
                 const cross = document.createElement('img');
