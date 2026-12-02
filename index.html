@@ -13,37 +13,44 @@
         .controls { margin-bottom: 15px; }
         .room-info { background: #2d2d2d; padding: 15px; border-radius: 8px; margin-bottom: 15px; }
         .room-info input { padding: 8px; font-size: 14px; background: #1a1a1a; color: #fff; border: 1px solid #444; border-radius: 4px; margin: 0 10px; }
-        .grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 15px; margin-top: 20px; max-width: 600px; }
-        .grid-item { 
-            background: #2d2d2d; 
-            padding: 12px 8px; 
-            border-radius: 8px; 
-            text-align: center; 
-            display: flex; 
-            align-items: center; 
-            justify-content: center; 
-            aspect-ratio: 1 / 1; 
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(5, 100px);
+            gap: 8px;
+            margin-top: 20px;
+        }
+        .grid-item {
+            width: 100px;
+            height: 100px;
+            box-sizing: border-box;
+            padding: 0;
+            border: 2px solid #2d2d2d;
+            background: #2d2d2d;
+            border-radius: 8px;
+            text-align: center;
+            display: flex;
+            align-items: center;
+            justify-content: center;
             position: relative;
+            overflow: hidden;
             cursor: pointer;
         }
-        .grid-item canvas { 
-            display: block; 
-            image-rendering: crisp-edges; 
+        .grid-item canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            image-rendering: crisp-edges;
             image-rendering: pixelated;
-            width: 64px;
-            height: 64px;
         }
-        .grid-item .cross {
-            position: absolute;
-            top: 50%;
-            left: 50%;
-            transform: translate(-50%, -50%);
-            width: 80%;
-            height: 80%;
+
+        .grid-item img.cell-icon {
+            display: block;
+            width: 100%;
+            height: 100%;
             object-fit: contain;
-            pointer-events: none;
-            display: none;
+            border-radius: 0;
         }
+
         .grid-item.checked .cross {
             display: block;
         }
@@ -508,7 +515,7 @@
         }
 
         // Сжатие картинки до размера ячейки (64x64) с возвратом dataURL
-        function compressImageToDataUrl(img, size = 64) {
+        function compressImageToDataUrl(img, size = 100) {
             const canvas = document.createElement('canvas');
             canvas.width = size;
             canvas.height = size;
@@ -516,6 +523,7 @@
             const scale = Math.min(size / img.width, size / img.height);
             const w = img.width * scale;
             const h = img.height * scale;
+            ctx.imageSmoothingEnabled = false; // чтобы пиксель-арт не мылился
             ctx.drawImage(img, (size - w) / 2, (size - h) / 2, w, h);
             return canvas.toDataURL('image/webp', 0.9);
         }
@@ -526,7 +534,7 @@
             reader.onload = (e) => {
                 const img = new Image();
                 img.onload = () => {
-                    pendingImage = compressImageToDataUrl(img, 64);
+                    pendingImage = compressImageToDataUrl(img, 100);
                     const preview = document.getElementById('cellPreview');
                     preview.src = pendingImage;
                     preview.style.display = 'block';
@@ -565,6 +573,7 @@
         }
 
         function renderGrid(checkedItems) {
+            const canvas = renderIcon(id, 100);
             const grid = document.getElementById('grid');
             grid.innerHTML = '';
 
