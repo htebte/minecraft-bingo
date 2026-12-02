@@ -96,6 +96,30 @@
         .btn-danger:hover {
             background: #d32f2f;
         }
+        .grid-item.empty {
+            border: 2px dashed #555;
+            box-sizing: border-box;
+            background: #262626;
+        }
+        .grid-item.empty:hover {
+            border-color: #4CAF50;
+            background: #2f2f2f;
+        }
+        .grid-item img.cell-icon {
+            display: block;
+            width: 64px;
+            height: 64px;
+            object-fit: contain;
+            border-radius: 4px;
+        }
+        .plus-hint {
+            font-size: 30px;
+            color: #555;
+            user-select: none;
+        }
+        input[type="file"] {
+            display: none;
+        }
     </style>
 </head>
 <body>
@@ -113,15 +137,36 @@
     </div>
     <div id="gameArea" style="display: none;">
         <button onclick="confirmNewItems()">Обновить предметы</button>
+        <button onclick="confirmCreateCustom()">Создать свою сетку</button>
+        <button id="saveGridBtn" style="display: none;" onclick="confirmSaveCustom()">Сохранить сетку</button>
         <div class="grid" id="grid"></div>
     </div>
 
+    <input type="file" id="fileInput" accept="image/*">
+
     <div class="modal" id="confirmModal">
         <div class="modal-content">
-            <p>Вы уверены?</p>
+            <p id="confirmText">Вы уверены?</p>
             <div class="modal-buttons">
-                <button class="btn-danger" onclick="loadRandomItems()">Да</button>
+                <button class="btn-danger" id="confirmYesBtn" onclick="confirmAction()">Да</button>
                 <button class="btn-cancel" onclick="closeModal()">Нет</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="modal" id="cellModal">
+        <div class="modal-content">
+            <p>Выберите картинку для ячейки</p>
+            <img id="cellPreview" style="display:none; max-width:120px; max-height:120px; margin-bottom:15px; border-radius:6px;">
+            <input type="text" id="cellName" placeholder="Название предмета" maxlength="60"
+                   style="width: 90%; padding: 8px; font-size: 14px; background: #1a1a1a; color: #fff; border: 1px solid #444; border-radius: 4px; margin-bottom: 15px;">
+            <div style="color:#aaa; font-size:13px; margin-bottom:15px;">
+                Картинку можно выбрать с компьютера или вставить из буфера обмена (Ctrl+V)
+            </div>
+            <div class="modal-buttons">
+                <button onclick="document.getElementById('fileInput').click()">Выбрать файл</button>
+                <button class="btn-danger" onclick="saveCell()">Сохранить ячейку</button>
+                <button class="btn-cancel" onclick="closeCellModal()">Отмена</button>
             </div>
         </div>
     </div>
@@ -152,6 +197,13 @@
         let playerName = null;
         let currentItems = [];
 
+        // Режим создания своей сетки
+        let isCustomizing = false;      // редактирование пустой сетки
+        let isCustomGrid = false;       // сохранённая пользовательская сетка
+        let customCells = new Array(25).fill(null); // {name, image(dataURL)}
+        let editingIndex = -1;          // индекс ячейки в модалке
+        let pendingImage = null;        // dataURL картинки для текущей ячейки
+
         const spriteImage = new Image();
         spriteImage.src = SPRITE_URL;
         const crossImage = new Image();
@@ -180,10 +232,7 @@
                 
                 updatePlayers(data.players);
                 
-                if (data.currentItems) {
-                    currentItems = data.currentItems;
-                    renderGrid(data.checkedItems || {});
-                }
+                applyRoomData(data);
             });
 
             window.addEventListener('beforeunload', () => {
@@ -262,11 +311,35 @@
                 
                 updatePlayers(data.players);
                 
-                if (data.currentItems) {
-                    currentItems = data.currentItems;
-                    renderGrid(data.checkedItems || {});
-                }
+                applyRoomData(data);
             });
+        }
+
+        // Применение данных комнаты к сетке (обычная случайная или своя)
+        function applyRoomData(data) {
+            // Не перерисовываем сетку, пока пользователь находится в режиме редактирования своей сетки
+            if (isCustomizing) return;
+
+            if (data.customCells && Object.keys(data.customCells).length > 0) {
+                isCustomGrid = true;
+                isCustomizing = false;
+                currentItems = [];
+                customCells = new Array(25).fill(null);
+                for (let i = 0; i < 25; i++) {
+                    const cell = data.customCells[i];
+                    if (cell && cell.name && cell.image) {
+                        customCells[i] = cell;
+                    }
+                }
+                document.getElementById('saveGridBtn').style.display = 'none';
+                renderGrid(data.checkedItems || {});
+            } else if (data.currentItems) {
+                isCustomGrid = false;
+                currentItems = data.currentItems;
+                customCells = new Array(25).fill(null);
+                document.getElementById('saveGridBtn').style.display = 'none';
+                renderGrid(data.checkedItems || {});
+            }
         }
 
         function updatePlayers(players) {
@@ -325,21 +398,165 @@
         }
 
         function confirmNewItems() {
-            document.getElementById('confirmModal').classList.add('show');
+            showConfirm('Обновить предметы? Текущая сетка и зачёркнутые позиции будут сброшены.', loadRandomItems);
         }
 
         function closeModal() {
             document.getElementById('confirmModal').classList.remove('show');
         }
 
+        let confirmCallback = null;
+
+        function showConfirm(text, onYes) {
+            confirmCallback = onYes;
+            document.getElementById('confirmText').textContent = text;
+            document.getElementById('confirmModal').classList.add('show');
+        }
+
+        function confirmAction() {
+            const cb = confirmCallback;
+            confirmCallback = null;
+            closeModal();
+            if (cb) cb();
+        }
+
         function loadRandomItems() {
             closeModal();
+            isCustomizing = false;
+            isCustomGrid = false;
+            customCells = new Array(25).fill(null);
+            document.getElementById('saveGridBtn').style.display = 'none';
             const ids = getRandomIds(25);
             database.ref(`rooms/${roomId}`).update({
                 currentItems: ids,
+                customCells: null,
                 checkedItems: {}
             });
         }
+
+        // ===== Своя сетка =====
+
+        function confirmCreateCustom() {
+            showConfirm('Создать свою сетку? Текущая сетка и зачёркнутые позиции будут сброшены.', startCustomGrid);
+        }
+
+        function confirmSaveCustom() {
+            showConfirm('Сохранить созданную сетку?', saveCustomGrid);
+        }
+
+        function startCustomGrid() {
+            isCustomizing = true;
+            isCustomGrid = false;
+            customCells = new Array(25).fill(null);
+            document.getElementById('saveGridBtn').style.display = 'inline-block';
+            database.ref(`rooms/${roomId}`).update({
+                currentItems: null,
+                customCells: {},
+                checkedItems: {}
+            });
+            renderGrid({});
+        }
+
+        function saveCustomGrid() {
+            // Проверка: все ячейки должны быть заполнены
+            for (let i = 0; i < 25; i++) {
+                const cell = customCells[i];
+                if (!cell || !cell.name || !cell.image) {
+                    alert('Заполните все ячейки (картинка и название), прежде чем сохранять сетку.');
+                    return;
+                }
+            }
+            isCustomizing = false;
+            isCustomGrid = true;
+            document.getElementById('saveGridBtn').style.display = 'none';
+            database.ref(`rooms/${roomId}`).update({
+                currentItems: null,
+                customCells: customCells,
+                checkedItems: {}
+            });
+            renderGrid({});
+        }
+
+        function openCellModal(index) {
+            editingIndex = index;
+            pendingImage = customCells[index]?.image || null;
+            document.getElementById('cellName').value = customCells[index]?.name || '';
+            const preview = document.getElementById('cellPreview');
+            if (pendingImage) {
+                preview.src = pendingImage;
+                preview.style.display = 'block';
+            } else {
+                preview.style.display = 'none';
+            }
+            document.getElementById('cellModal').classList.add('show');
+            document.getElementById('cellName').focus();
+        }
+
+        function closeCellModal() {
+            document.getElementById('cellModal').classList.remove('show');
+            editingIndex = -1;
+            pendingImage = null;
+        }
+
+        function saveCell() {
+            const name = document.getElementById('cellName').value.trim();
+            if (!pendingImage) return alert('Выберите или вставьте картинку для ячейки');
+            if (!name) return alert('Введите название предмета');
+            customCells[editingIndex] = { name: name, image: pendingImage };
+            closeCellModal();
+            renderGrid({});
+        }
+
+        // Сжатие картинки до размера ячейки (64x64) с возвратом dataURL
+        function compressImageToDataUrl(img, size = 64) {
+            const canvas = document.createElement('canvas');
+            canvas.width = size;
+            canvas.height = size;
+            const ctx = canvas.getContext('2d');
+            const scale = Math.min(size / img.width, size / img.height);
+            const w = img.width * scale;
+            const h = img.height * scale;
+            ctx.drawImage(img, (size - w) / 2, (size - h) / 2, w, h);
+            return canvas.toDataURL('image/webp', 0.9);
+        }
+
+        function handleImageFile(file) {
+            if (!file || !file.type.startsWith('image/')) return;
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                const img = new Image();
+                img.onload = () => {
+                    pendingImage = compressImageToDataUrl(img, 64);
+                    const preview = document.getElementById('cellPreview');
+                    preview.src = pendingImage;
+                    preview.style.display = 'block';
+                };
+                img.src = e.target.result;
+            };
+            reader.readAsDataURL(file);
+        }
+
+        document.getElementById('fileInput').addEventListener('change', (e) => {
+            handleImageFile(e.target.files[0]);
+            e.target.value = '';
+        });
+
+        // Вставка картинки из буфера обмена (Ctrl+V), когда открыта модалка ячейки
+        document.addEventListener('paste', (e) => {
+            if (!document.getElementById('cellModal').classList.contains('show')) return;
+            const items = e.clipboardData && e.clipboardData.items;
+            if (!items) return;
+            for (const item of items) {
+                if (item.type && item.type.startsWith('image/')) {
+                    const file = item.getAsFile();
+                    if (file) {
+                        e.preventDefault();
+                        handleImageFile(file);
+                    }
+                    return;
+                }
+            }
+        });
 
         function toggleItem(index) {
             database.ref(`rooms/${roomId}/checkedItems/${index}`).transaction((current) => {
@@ -350,7 +567,47 @@
         function renderGrid(checkedItems) {
             const grid = document.getElementById('grid');
             grid.innerHTML = '';
-            
+
+            // Пользовательская сетка (в режиме редактирования или сохранённая)
+            if (isCustomizing || isCustomGrid) {
+                for (let index = 0; index < 25; index++) {
+                    const cell = customCells[index];
+                    const div = document.createElement('div');
+                    div.className = 'grid-item';
+                    if (!cell) {
+                        div.classList.add('empty');
+                        const plus = document.createElement('span');
+                        plus.className = 'plus-hint';
+                        plus.textContent = '+';
+                        div.appendChild(plus);
+                    } else {
+                        div.title = cell.name;
+                        const img = document.createElement('img');
+                        img.className = 'cell-icon';
+                        img.src = cell.image;
+                        img.alt = cell.name;
+                        div.appendChild(img);
+                        if (checkedItems[index]) {
+                            div.classList.add('checked');
+                        }
+                    }
+                    if (isCustomizing) {
+                        // Клик по любой ячейке — открыть/переоткрыть редактор ячейки
+                        div.onclick = () => openCellModal(index);
+                    } else if (cell) {
+                        // Сохранённая своя сетка работает как обычная: зачёркивание по клику
+                        div.onclick = () => toggleItem(index);
+                    }
+                    const cross = document.createElement('img');
+                    cross.className = 'cross';
+                    cross.src = CROSS_URL;
+                    cross.alt = 'X';
+                    div.appendChild(cross);
+                    grid.appendChild(div);
+                }
+                return;
+            }
+
             if (!currentItems || !currentItems.length) return;
             
             currentItems.forEach((id, index) => {
